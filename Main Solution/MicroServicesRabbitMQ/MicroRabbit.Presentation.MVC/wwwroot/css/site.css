@@ -1,71 +1,233 @@
-﻿/* Please see documentation at https://docs.microsoft.com/aspnet/core/client-side/bundling-and-minification
-for details on configuring this project to bundle and minify static web assets. */
-
-a.navbar-brand {
-  white-space: normal;
-  text-align: center;
-  word-break: break-all;
+﻿:root {
+  --bg: #0b1220;
+  --panel: #121a2b;
+  --panel-border: #243049;
+  --text: #e8eefc;
+  --muted: #9aa8c7;
+  --accent: #3dd6c6;
+  --accent-strong: #1fb8aa;
+  --danger: #ff7b7b;
+  --ok: #7ddea2;
 }
 
-/* Provide sufficient contrast against white background */
-a {
-  color: #0366d6;
-}
-
-.btn-primary {
-  color: #fff;
-  background-color: #1b6ec2;
-  border-color: #1861ac;
-}
-
-.nav-pills .nav-link.active, .nav-pills .show > .nav-link {
-  color: #fff;
-  background-color: #1b6ec2;
-  border-color: #1861ac;
-}
-
-/* Sticky footer styles
--------------------------------------------------- */
 html {
-  font-size: 14px;
-}
-@media (min-width: 768px) {
-  html {
-    font-size: 16px;
-  }
-}
-
-.border-top {
-  border-top: 1px solid #e5e5e5;
-}
-.border-bottom {
-  border-bottom: 1px solid #e5e5e5;
-}
-
-.box-shadow {
-  box-shadow: 0 .25rem .75rem rgba(0, 0, 0, .05);
-}
-
-button.accept-policy {
-  font-size: 1rem;
-  line-height: inherit;
-}
-
-/* Sticky footer styles
--------------------------------------------------- */
-html {
+  font-size: 16px;
   position: relative;
   min-height: 100%;
 }
 
 body {
-  /* Margin bottom by footer height */
-  margin-bottom: 60px;
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(circle at top, #16233b 0%, var(--bg) 42%);
+  color: var(--text);
+  font-family: "Segoe UI", Tahoma, sans-serif;
 }
-.footer {
+
+a {
+  color: var(--accent);
+}
+
+.app-nav {
+  background: rgba(11, 18, 32, 0.92);
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.navbar-brand {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.demo-pill {
+  color: var(--muted) !important;
+  font-size: 0.85rem;
+}
+
+.app-shell {
+  padding-top: 2rem;
+  padding-bottom: 5rem;
+}
+
+.hero {
+  margin-bottom: 1.5rem;
+}
+
+.eyebrow {
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 0.75rem;
+  margin-bottom: 0.4rem;
+}
+
+.hero h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  margin-bottom: 0.6rem;
+}
+
+.lead,
+.muted {
+  color: var(--muted);
+}
+
+.status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 1.2rem;
+}
+
+.status-chip {
+  border-radius: 999px;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.85rem;
+  border: 1px solid var(--panel-border);
+}
+
+.status-chip.ok {
+  color: var(--ok);
+}
+
+.status-chip.down {
+  color: var(--danger);
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 16px;
+  padding: 1.2rem;
+  margin-bottom: 1.2rem;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18);
+}
+
+.panel h2 {
+  font-size: 1.15rem;
+  margin-bottom: 0.9rem;
+}
+
+.panel-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.account-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.account-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #0e1626;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+}
+
+.account-type,
+.account-balance {
+  margin: 0;
+  font-weight: 600;
+}
+
+.account-id {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.account-balance {
+  color: var(--accent);
+  font-size: 1.2rem;
+}
+
+.form-group label {
+  color: var(--muted);
+}
+
+.form-control,
+.form-control:focus {
+  background: #0e1626;
+  border-color: var(--panel-border);
+  color: var(--text);
+}
+
+.btn-primary {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: #06211e;
+  font-weight: 600;
+}
+
+.btn-primary:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06211e;
+}
+
+.btn-outline-light {
+  border-color: var(--panel-border);
+  color: var(--text);
+}
+
+.table-darkish {
+  color: var(--text);
+}
+
+.table-darkish th {
+  color: var(--muted);
+  border-top: 0;
+  border-bottom-color: var(--panel-border);
+}
+
+.table-darkish td {
+  border-top-color: var(--panel-border);
+}
+
+.table-darkish code {
+  color: var(--accent);
+}
+
+.flow-list {
+  padding-left: 1.2rem;
+}
+
+.flow-list li {
+  margin-bottom: 0.6rem;
+}
+
+.alert-success {
+  background: rgba(125, 222, 162, 0.12);
+  border-color: rgba(125, 222, 162, 0.35);
+  color: var(--ok);
+}
+
+.alert-danger {
+  background: rgba(255, 123, 123, 0.12);
+  border-color: rgba(255, 123, 123, 0.35);
+  color: var(--danger);
+}
+
+.app-footer {
   position: absolute;
   bottom: 0;
   width: 100%;
-  white-space: nowrap;
-  line-height: 60px; /* Vertically center the text there */
+  border-top: 1px solid var(--panel-border);
+  color: var(--muted);
+  padding: 1rem 0;
+}
+
+@media (max-width: 767px) {
+  .hero h1 {
+    font-size: 1.55rem;
+  }
+
+  .demo-pill {
+    display: none;
+  }
 }

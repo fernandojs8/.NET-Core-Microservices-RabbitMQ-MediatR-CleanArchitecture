@@ -65,7 +65,7 @@ jobs:
         run: bash scripts/smoke.sh
       - name: Logs
         if: always()
-        run: docker compose logs --no-color
+        run: docker compose logs --no-color sql rabbitmq banking transfer mvc
       - name: Clean up disposable data
         if: always()
         run: docker compose down -v

@@ -1,137 +1,197 @@
-# MicroRabbit — transferências, outbox e mensageria confiável
+# MicroRabbit
 
-Laboratório de backend em **C# / .NET 10**, com duas APIs ASP.NET Core, SQL Server, EF Core e RabbitMQ. O Banking grava transferências entre contas; o serviço Transfer mantém um log independente, atualizado por eventos. A interface MVC permanece disponível como cliente opcional.
+[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![CI](https://github.com/fernandojs8/.NET-Core-Microservices-RabbitMQ-MediatR-CleanArchitecture/actions/workflows/ci.yml/badge.svg)](https://github.com/fernandojs8/.NET-Core-Microservices-RabbitMQ-MediatR-CleanArchitecture/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![RabbitMQ](https://img.shields.io/badge/RabbitMQ-4.2-FF6600?logo=rabbitmq&logoColor=white)](https://www.rabbitmq.com/)
+[![SQL Server](https://img.shields.io/badge/SQL%20Server-2022-CC2927?logo=microsoftsqlserver&logoColor=white)](https://www.microsoft.com/sql-server)
 
-Este é um projeto de portfólio e estudo. O ambiente fornecido usa dados fictícios e serviços locais; não há autenticação, integração bancária real ou implantação cloud comprovada.
+**Reliable account transfers with transactional outbox, RabbitMQ, and Clean Architecture.**
 
-## Melhorias implementadas
+MicroRabbit is a backend portfolio project in **C# / .NET 10**. Two ASP.NET Core APIs share SQL Server, EF Core, and RabbitMQ:
 
-| Item do roteiro anterior | Implementação |
+- **Banking** records transfers between accounts and writes the domain event in the same SQL transaction.
+- **Transfer** keeps an independent audit log, updated asynchronously from those events.
+- An optional **MVC dashboard** lists accounts, submits transfers, and shows the eventual audit log.
+
+This is a local study and portfolio environment with fictional data. Authentication, real banking rails, and a proven cloud deployment are outside the current scope.
+
+![MicroRabbit dashboard showing accounts, a transfer form, and the eventual audit log](docs/images/dashboard.png)
+
+## What this project demonstrates
+
+| Concern | Implementation |
 | --- | --- |
-| Consumidor e operações assíncronas | Conexão/canais mantidos até shutdown, resolução de dependências por escopo, comando aguardado, falhas registradas e encerramento do host se o canal não puder continuar. |
-| Invariantes e concorrência | Contas distintas e existentes, valor positivo com duas casas decimais, saldo suficiente, limite do saldo de destino e bloqueios SQL para débitos concorrentes. |
-| Consistência e entrega | Débito, crédito e outbox na mesma transação; publicação com confirmação; filas quorum duráveis, mensagens persistentes, ack após persistência, retries com atraso e dead-letter. |
-| Atualização e configuração | Projetos principais em .NET 10, EF Core 10.0.14, Swashbuckle 10.3.1, Newtonsoft.Json 13.0.4; configurações externas e Compose com migrations. |
-| Testes e CI | Testes de unidade, testes SQL/RabbitMQ, migrations e teste do fluxo HTTP em containers no [workflow](.github/workflows/ci.yml). |
+| Clean Architecture | Separate API, Application, Domain, and Data projects for Banking and Transfer, plus shared bus contracts. |
+| Transactional consistency | Debit, credit, and outbox insert commit together in BankingDB. |
+| Reliable messaging | Publisher confirms, durable quorum queues, persistent messages, manual ack after persistence. |
+| At-least-once delivery | Outbox republish on crash, consumer retries with delay, dead-letter after `MaxRetries`, idempotent log insert by `EventId`. |
+| Concurrency | Distinct existing accounts, positive amounts with two decimal places, sufficient funds, destination balance cap, SQL locks for competing debits. |
+| Operability | External configuration, health checks, Docker Compose with migrations, unit tests, SQL/RabbitMQ integration tests, and HTTP smoke tests in CI. |
 
-MediatR 10.0.1 foi preservado para manter o contrato de comandos. RabbitMQ.Client foi atualizado para 6.8.1, mantendo sua API de canais; uma migração para a API assíncrona 7.x é uma evolução separada. Os exemplos históricos de `Resources/FirstLesson` não integram a solução modernizada.
+MediatR 10.0.1 keeps the existing command pipeline. RabbitMQ.Client 6.8.1 keeps the current channel API; a move to the async 7.x client is a separate evolution. Historical samples in `Resources/FirstLesson` stay in the repository as course material and are not part of the modernized solution.
 
-## Arquitetura e garantias
+## Architecture
 
 ```mermaid
 flowchart TD
-    HTTP["POST /api/Banking"] --> TX["Transação SQL: débito, crédito e outbox"]
+    UI["MVC dashboard"] --> HTTP["POST /api/Banking"]
+    HTTP --> TX["SQL transaction: debit, credit, outbox"]
     TX --> BANK["BankingDB"]
     BANK --> PUB["OutboxPublisher"]
-    PUB --> MQ["RabbitMQ: confirmação de publicação"]
+    PUB --> MQ["RabbitMQ publisher confirm"]
     MQ --> HANDLER["TransferEventHandler"]
-    HANDLER --> AUDIT["TransferDB: EventId único"]
-    HANDLER --> ACK["Ack após persistência"]
-    MQ --> RETRY["Retry com TTL e dead-letter"]
+    HANDLER --> AUDIT["TransferDB: unique EventId"]
+    HANDLER --> ACK["Ack after persistence"]
+    MQ --> RETRY["TTL retry and dead-letter"]
 ```
 
-- O valor sai da origem e entra no destino **dentro da mesma BankingDB**. O serviço Transfer é um consumidor de auditoria, não o responsável por creditar outra instituição.
-- A resposta HTTP **202** indica transferência gravada e evento pendente/em processamento; não confirma que o log já chegou ao consumidor.
-- O publicador só marca o evento como publicado após confirmação do broker. Se cair entre publicação e marcação, republica; o índice único de `EventId` impede logs duplicados.
-- O consumidor usa ack manual após salvar. Falhas vão para uma fila de retry com TTL; após `MaxRetries` novas tentativas, seguem para `.dead`. Filas quorum usam dead-letter com estratégia `at-least-once` e overflow `reject-publish`.
-- A semântica é **pelo menos uma vez**, com deduplicação do efeito no log. Não se promete processamento exatamente uma vez ou disponibilidade com um único nó.
+![Architecture notes in the MVC dashboard](docs/images/architecture.png)
 
-### Organização
+- Funds leave the source account and arrive in the destination **inside BankingDB**. Transfer is an audit consumer; it does not credit a second institution.
+- HTTP **202** means the transfer is stored and the event is pending or in flight. It does not mean the audit log has already been written.
+- The publisher marks an outbox row as published only after the broker confirms. A crash between publish and mark causes a republish; the unique `EventId` index keeps a single log row.
+- The consumer acks only after a successful save. Failures go to a retry queue with TTL; after `MaxRetries` extra attempts they move to `.dead`. Quorum queues use dead-letter strategy `at-least-once` and overflow `reject-publish`.
+- Delivery is **at least once**, with deduplication of the log side effect. Exactly-once processing and multi-node availability are outside the guarantees of this single-node demo.
 
-A [solução](Main%20Solution/MicroServicesRabbitMQ/MicroServicesRabbitMQ.sln) contém os projetos:
+### Solution layout
 
-| Grupo | Responsabilidade |
+The [solution](Main%20Solution/MicroServicesRabbitMQ/MicroServicesRabbitMQ.sln) contains:
+
+| Group | Responsibility |
 | --- | --- |
-| `MicroRabbit.Banking.Api` e `MicroRabbit.Transfer.Api` | HTTP, Swagger, health checks, configuração e migrations. |
-| `*.Application` | Serviços e contratos da aplicação. |
-| `*.Domain` | Modelos, regras, comandos, eventos e interfaces. |
-| `*.Data` | EF Core, transações, outbox e deduplicação do log. |
-| `MicroServicesRabbitMQ.Domain.Core` | Contratos do bus, mensagens e identificador de evento. |
-| `MicroServicesRabbitMQ.Infrastructure.Bus` | Publicação confirmada, consumidor, retries e descarte de recursos. |
-| `MicroServicesRabbitMQ.Infrastructure.IoC` | Registro de dependências. |
-| `MicroRabbit.Presentation.MVC` | Cliente web opcional. |
-| `MicroRabbit.Tests` | Testes unitários e integração. |
+| `MicroRabbit.Banking.Api` and `MicroRabbit.Transfer.Api` | HTTP, Swagger, health checks, configuration, and migrations. |
+| `*.Application` | Application services and contracts. |
+| `*.Domain` | Models, rules, commands, events, and interfaces. |
+| `*.Data` | EF Core, transactions, outbox, and log deduplication. |
+| `MicroServicesRabbitMQ.Domain.Core` | Bus contracts, messages, and event identity. |
+| `MicroServicesRabbitMQ.Infrastructure.Bus` | Confirmed publish, consumer, retries, and resource cleanup. |
+| `MicroServicesRabbitMQ.Infrastructure.IoC` | Dependency registration. |
+| `MicroRabbit.Presentation.MVC` | Optional web dashboard. |
+| `MicroRabbit.Tests` | Unit and integration tests. |
 
-O contrato `TransferCreatedEvent` ainda fica no domínio Banking e é referenciado por Transfer. Extrair contratos versionados para um projeto independente continua sendo uma melhoria possível.
+`TransferCreatedEvent` still lives in the Banking domain and is referenced by Transfer. Extracting versioned contracts into an independent project remains a useful next step.
 
-## Subir o ambiente local
+## Tech stack
 
-Pré-requisitos: Git, Docker Engine/Desktop e Docker Compose v2. As imagens SQL Server exigem host compatível; reserve memória suficiente para SQL Server e o build do SDK. A reprodução foi preparada para Linux x64 e deve ser validada no seu host.
+| Layer | Technology |
+| --- | --- |
+| Runtime | .NET 10, ASP.NET Core |
+| APIs | REST, Swagger / OpenAPI, health checks |
+| Domain flow | MediatR commands and events |
+| Persistence | SQL Server 2022, EF Core 10 |
+| Messaging | RabbitMQ 4.2, quorum queues, publisher confirms |
+| UI | ASP.NET Core MVC dashboard |
+| Packaging | Docker, Docker Compose |
+| Quality | xUnit, GitHub Actions |
+
+## Run locally with Docker
+
+Prerequisites: Git, Docker Engine/Desktop, and Docker Compose v2. SQL Server images need a compatible host and enough memory for SQL Server plus the SDK build. The Compose path was prepared for Linux x64 and should be validated on your machine.
 
 ```bash
 git clone https://github.com/fernandojs8/.NET-Core-Microservices-RabbitMQ-MediatR-CleanArchitecture.git
 cd .NET-Core-Microservices-RabbitMQ-MediatR-CleanArchitecture
 cp .env.example .env
-# Escolha senhas locais no .env antes de iniciar.
+# Choose local passwords in .env before starting.
 docker compose up --build -d
 ```
 
-O Compose espera SQL/RabbitMQ saudáveis, executa migrations em jobs separados e inicia as APIs. O `.env` é ignorado pelo Git; use um gerenciador de segredos numa futura implantação. As senhas do exemplo são exclusivamente locais. As portas são vinculadas a `127.0.0.1`.
+Compose waits for healthy SQL Server and RabbitMQ, runs migrations in separate jobs, seeds two demo accounts when the Accounts table is empty, then starts the APIs and the MVC dashboard. `.env` is gitignored. Example passwords are for local use only. Ports bind to `127.0.0.1`.
 
-| Serviço | Endereço local |
+| Service | Local address |
 | --- | --- |
+| MVC dashboard | http://localhost:5004 |
 | Banking Swagger | http://localhost:5000/swagger/index.html |
 | Transfer Swagger | http://localhost:5002/swagger/index.html |
-| RabbitMQ Management | http://localhost:15672 — credenciais do `.env`. |
-| Liveness | `/health/live` — processo ativo. |
-| Readiness | `/health/ready` — SQL acessível; no Transfer, também conexão/canal do consumidor abertos. |
+| RabbitMQ Management | http://localhost:15672 — credentials from `.env` |
+| Liveness | `/health/live` — process is up |
+| Readiness | `/health/ready` — SQL reachable; Transfer also requires an open consumer connection/channel |
 
-Readiness do Banking não exige o broker: a outbox permite aceitar transferências com publicação temporariamente indisponível. Isso exige monitorar o acúmulo de eventos pendentes.
+Banking readiness does not require the broker: the outbox lets the API accept transfers while publish is temporarily unavailable. Pending outbox rows still need monitoring.
 
-### Dados e demonstração
+### Demo flow
 
-As migrations não criam contas reais nem seed automático. Num ambiente **descartável**, com Python 3 e curl instalados, execute:
+Compose inserts two fictional accounts on a fresh database: Checking `1000.00` and Savings `250.00`. Open the dashboard, transfer `25.00` from Checking to Savings, then refresh until the Transfer log shows the event.
+
+On a **disposable** environment with Python 3 and curl, you can also run:
 
 ```bash
 bash scripts/smoke.sh
 ```
 
-O script cria duas contas fictícias, envia uma transferência de 25, espera o log e confere os saldos 75/25. Ele adiciona dados de teste à base local; não o use em um ambiente com dados que precisam ser preservados.
+The script creates two extra accounts, posts a transfer of `25`, waits for the log, and asserts balances `75` / `25`. It writes test data to the local database.
 
-Para inspecionar e parar:
+To inspect and stop:
 
 ```bash
-docker compose logs -f banking transfer
+docker compose logs -f banking transfer mvc
 docker compose down
 ```
 
-Os volumes preservam dados. Excluir volumes é uma decisão separada; o CI remove apenas os seus próprios volumes descartáveis ao terminar.
+Volumes keep data. Removing volumes is a separate decision; CI deletes only its own disposable volumes when the job ends.
 
-## Execução pelo SDK
+## API examples
 
-O [global.json](global.json) seleciona .NET 10, com avanço permitido entre feature bands. SQL Server e RabbitMQ precisam estar acessíveis.
+List accounts:
+
+```bash
+curl http://localhost:5000/api/Banking
+```
+
+Create a transfer:
+
+```bash
+curl -i -X POST http://localhost:5000/api/Banking \
+  -H "Content-Type: application/json" \
+  -d "{\"fromAccount\":1,\"toAccount\":2,\"transferAmount\":25}"
+```
+
+A successful request returns **202** with a message that the transfer is stored and event publication is pending or in progress.
+
+Read the audit log:
+
+```bash
+curl http://localhost:5002/api/Transfer
+```
+
+Validation failures return **400**, missing accounts **404**, and insufficient funds or balance-cap violations **409**.
+
+## Run with the .NET SDK
+
+[global.json](global.json) selects .NET 10 and allows later feature bands. SQL Server and RabbitMQ must be reachable.
 
 ```bash
 dotnet restore "Main Solution/MicroServicesRabbitMQ/MicroServicesRabbitMQ.sln"
 dotnet build "Main Solution/MicroServicesRabbitMQ/MicroServicesRabbitMQ.sln" -c Release
 ```
 
-Defina variáveis `ConnectionStrings__BankingDbConnection`, `ConnectionStrings__TransferDbConnection` e as opções `RabbitMQ__HostName`, `RabbitMQ__Port`, `RabbitMQ__UserName`, `RabbitMQ__Password`, `RabbitMQ__VirtualHost`, `RabbitMQ__MaxRetries` e `RabbitMQ__RetryDelayMilliseconds` conforme seu ambiente. Não grave credenciais no código.
+Set `ConnectionStrings__BankingDbConnection`, `ConnectionStrings__TransferDbConnection`, and `RabbitMQ__HostName`, `RabbitMQ__Port`, `RabbitMQ__UserName`, `RabbitMQ__Password`, `RabbitMQ__VirtualHost`, `RabbitMQ__MaxRetries`, and `RabbitMQ__RetryDelayMilliseconds` for your environment. Keep credentials out of source control.
 
-Execute uma vez por banco, antes de iniciar as APIs:
+Apply migrations once per database before starting the APIs:
 
 ```bash
 dotnet run --project "Main Solution/MicroServicesRabbitMQ/MicroRabbit.Banking.Api" -- --migrate
 dotnet run --project "Main Solution/MicroServicesRabbitMQ/MicroRabbit.Transfer.Api" -- --migrate
 ```
 
-Depois, rode cada API em um terminal com `dotnet run --project` e o mesmo caminho, sem `--migrate`. Os perfis de desenvolvimento usam HTTPS Banking 5001 e Transfer 5003; confira as URLs do terminal. O Compose usa HTTP interno com `DisableHttpsRedirection=true`.
+Then run each API in its own terminal with `dotnet run --project` and the same path, without `--migrate`. Development profiles use HTTPS on Banking `5001` and Transfer `5003`; confirm the URLs printed in the terminal. Compose uses internal HTTP with `DisableHttpsRedirection=true`.
 
-Para o cliente MVC, defina `BankingApi__BaseUrl` (padrão `https://localhost:5001`) e rode `MicroRabbit.Presentation.MVC`. Configure o certificado de desenvolvimento para o uso local de HTTPS.
+For the MVC dashboard, set `BankingApi__BaseUrl` (default `https://localhost:5001`) and `TransferApi__BaseUrl` (default `https://localhost:5003`), then run `MicroRabbit.Presentation.MVC`. Trust the local development certificate for HTTPS.
 
-### Bancos e filas existentes
+### Existing databases and queues
 
-- As migrations históricas foram preservadas. A nova migration adiciona a outbox e preenche IDs diferentes nos logs antigos antes de criar o índice único. Faça backup e revise o SQL gerado antes de aplicar em bases com dados importantes.
-- As novas filas usam o sufixo `.v2` para evitar conflito com as filas antigas não duráveis. Mensagens antigas não são migradas automaticamente; inspecione o backlog e planeje uma conversão explícita de contrato/IDs.
-- Não reverta as migrations de forma automática: isso removeria outbox/IDs. Prefira rollback da aplicação compatível com o esquema ou uma correção progressiva testada.
+- Historical migrations are preserved. The later migration adds the outbox and backfills distinct IDs on old logs before creating the unique index. Back up and review generated SQL before applying it to databases that hold important data.
+- New queues use the `.v2` suffix to avoid colliding with older non-durable queues. Old messages are not migrated automatically; inspect the backlog and plan an explicit contract/ID conversion.
+- Avoid automatic migration rollback: it would drop the outbox and event IDs. Prefer an application rollback that still matches the schema, or a tested forward fix.
 
-## Testes e validação
+## Tests and CI
 
 ```bash
 dotnet test "Main Solution/MicroServicesRabbitMQ/MicroRabbit.Tests/MicroRabbit.Tests.csproj" -c Release
 ```
 
-Sem infraestrutura, os testes de integração aparecem como **skipped**, sem fingir aprovação. Para executá-los, disponibilize SQL Server com permissão de criar/excluir bases de teste e RabbitMQ local:
+Without infrastructure, integration tests are reported as **skipped**. To run them, provide SQL Server with permission to create and drop test databases, plus a local RabbitMQ broker:
 
 ```bash
 export RUN_INTEGRATION_TESTS=true
@@ -139,26 +199,24 @@ export TEST_SQL='Server=localhost;User Id=sa;Password=YOUR_LOCAL_TEST_PASSWORD;T
 dotnet test "Main Solution/MicroServicesRabbitMQ/MicroRabbit.Tests/MicroRabbit.Tests.csproj" -c Release
 ```
 
-A suíte SQL cria bases com nomes únicos e as remove no fim. A suíte RabbitMQ usa guest/guest local e uma fila exclusiva do tipo de teste; `TEST_RABBIT_VHOST` permite usar um vhost de teste. A autenticação do Compose é própria; para esse teste direto, disponibilize um broker de teste com guest local ou ajuste as opções da suíte.
+The SQL suite creates uniquely named databases and drops them at the end. The RabbitMQ suite uses local guest/guest and a queue exclusive to the test type; `TEST_RABBIT_VHOST` selects a test vhost. Compose uses its own credentials. For this direct test, provide a broker with local guest access or adjust the suite options.
 
-O [CI](.github/workflows/ci.yml) executa build, testes SQL/RabbitMQ e publica os aplicativos como verificação de empacotamento. Outro job constrói os containers e roda o smoke HTTP, incluindo consumo da outbox. Os resultados TRX ficam como artifacts; veja os [runs reais](https://github.com/fernandojs8/.NET-Core-Microservices-RabbitMQ-MediatR-CleanArchitecture/actions), sem presumir sucesso antes de sua conclusão.
+[CI](.github/workflows/ci.yml) builds, runs SQL/RabbitMQ tests, and publishes the apps as a packaging check. A second job builds the containers and runs the HTTP smoke flow, including outbox consumption. TRX results are stored as artifacts. See the [workflow runs](https://github.com/fernandojs8/.NET-Core-Microservices-RabbitMQ-MediatR-CleanArchitecture/actions) for the latest status.
 
-**Validação local da implementação:** build Release e testes unitários devem ser consultados no PR desta mudança. SQL Server, RabbitMQ e Docker não estavam disponíveis no ambiente de desenvolvimento desta revisão; a validação completa depende dos jobs de integração do CI.
+## Current limits
 
-## Operação e limites restantes
+- The APIs have no authentication or authorization. Compose is a local demonstration; add identity and permissions before any public exposure.
+- Deduplication applies to **events**, not HTTP requests. A new POST is a new transfer. Avoid blind retries of a request whose outcome is unknown. An HTTP idempotency key is the production follow-up.
+- One outbox publisher per instance can republish an event at the same time as another publisher. The consumer tolerates duplicates. The outbox does not yet claim batches with leases, archive published rows, or emit lag metrics.
+- Transient SQL failures and deadlocks propagate to the caller. The financial operation is not retried automatically without HTTP idempotency.
+- Local SQL Server and RabbitMQ run as single nodes. Volumes, confirms, and quorum queues do not replace backup, replication, and tested recovery.
+- Structured logs correlate publish and consume by `EventId`. There is no OpenTelemetry pipeline, dashboard, or measured latency target yet.
+- Replaying the DLQ needs investigation and a controlled republish that preserves `EventId`.
 
-- API sem autenticação/autorização: o Compose é uma demonstração local. Adicione identidade e permissões antes de qualquer exposição pública.
-- Deduplicação é de **eventos**, não de solicitações HTTP. Um novo POST é uma nova transferência; não faça retries cegos de uma requisição cujo resultado ficou desconhecido. Uma chave de idempotência HTTP é uma evolução necessária para clientes de produção.
-- Um publicador de outbox por instância pode republicar um evento simultaneamente com outro publicador. O consumidor tolera duplicatas; a outbox ainda não usa leases/claim de lotes, limpeza/arquivamento ou métricas de atraso.
-- Falhas transitórias de SQL/deadlocks são propagadas; não há retry automático da operação financeira sem idempotência HTTP.
-- SQL Server e RabbitMQ locais possuem um único nó. Volumes, confirmações e quorum queues não substituem backup, replicação e recuperação testada.
-- Logs estruturados correlacionam publicação/processamento por `EventId`. Não há pipeline OpenTelemetry, dashboard ou metas de latência medidos.
-- Reprocessar a DLQ exige investigação e replay controlado, preservando `EventId`; não descarte mensagens para resolver falhas.
+### Cloud evolution
 
-### Evolução cloud
+The Dockerfile, external configuration, and health checks prepare the apps for a later deployment. Provider choice, identity, secret storage, ingress TLS, infrastructure as code, deploy/rollback, backups, and observability are still open. No paid resources were provisioned, and no production performance numbers or live URLs are claimed.
 
-Dockerfile, configuração externa e health checks preparam a aplicação para uma implantação futura. Ainda faltam escolher provedor/recursos, identidade, secret store, TLS de ingresso, infraestrutura como código, deploy/rollback, backups e observabilidade. Não foram provisionados recursos pagos nem publicados números de desempenho ou links de produção sem evidência.
+## License
 
-## Licença
-
-[MIT](LICENSE). Os exemplos históricos foram mantidos como material educacional.
+[Apache License 2.0](LICENSE). Historical samples remain in the repository as educational material.

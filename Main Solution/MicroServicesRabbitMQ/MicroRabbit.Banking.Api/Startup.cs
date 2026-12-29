@@ -30,7 +30,12 @@ namespace MicroRabbit.Banking.Api
 
             services.AddSwaggerGen(c =>
             {
-                c.SwaggerDoc("v1", new Microsoft.OpenApi.OpenApiInfo { Title = "Banking Microservice", Version = "v1" });
+                c.SwaggerDoc("v1", new Microsoft.OpenApi.OpenApiInfo
+                {
+                    Title = "MicroRabbit Banking API",
+                    Version = "v1",
+                    Description = "Lists accounts and records transfers with a transactional outbox."
+                });
             });
 
             services.AddMediatR(typeof(Startup));
@@ -69,7 +74,7 @@ namespace MicroRabbit.Banking.Api
             app.UseSwagger();
             app.UseSwaggerUI(c =>
             {
-                c.SwaggerEndpoint("/swagger/v1/swagger.json", "Banking Microservice V1");
+                c.SwaggerEndpoint("/swagger/v1/swagger.json", "MicroRabbit Banking API v1");
             });
 
             app.UseEndpoints(endpoints =>

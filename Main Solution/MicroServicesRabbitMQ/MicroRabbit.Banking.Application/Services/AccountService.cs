@@ -16,6 +16,6 @@ public class AccountService : IAccountService
     public async Task<string> Transfer(AccountTransfer transfer)
     {
         await _bus.SendCommand(new CreateTransferCommand(transfer.FromAccount, transfer.ToAccount, transfer.TransferAmount));
-        return "Transferência gravada; publicação do evento pendente ou em processamento.";
+        return "Transfer stored; event publication is pending or in progress.";
     }
 }

@@ -3,6 +3,7 @@ using MicroRabbit.Presentation.MVC.Models.DTO;
 using MicroRabbit.Presentation.MVC.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
 
@@ -19,12 +20,15 @@ namespace MicroRabbit.Presentation.MVC.Controllers
             _service = service;
         }
 
-        public IActionResult Index()
+        public async Task<IActionResult> Index()
         {
-            return View();
+            var model = await BuildDashboard();
+            model.StatusMessage = TempData["StatusMessage"] as string;
+            model.ErrorMessage = TempData["ErrorMessage"] as string;
+            return View(model);
         }
 
-        public IActionResult Privacy()
+        public IActionResult About()
         {
             return View();
         }
@@ -36,23 +40,63 @@ namespace MicroRabbit.Presentation.MVC.Controllers
         }
 
         [HttpPost]
-        public async Task<IActionResult> Transfer(TransferViewModel model)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Transfer([Bind(Prefix = "Transfer")] TransferViewModel transfer)
         {
             if (!ModelState.IsValid)
             {
-                return View("Index", model);
+                var invalid = await BuildDashboard();
+                invalid.Transfer = transfer;
+                invalid.ErrorMessage = "Check the source account, destination account, and amount.";
+                return View("Index", invalid);
             }
 
-            var transferDTO = new TransferDTO()
+            try
             {
-                FromAccount = model.FromAccount,
-                ToAccount = model.ToAccount,
-                TransferAmount = model.TransferAmount
-            };
+                await _service.Transfer(new TransferDTO
+                {
+                    FromAccount = transfer.FromAccount,
+                    ToAccount = transfer.ToAccount,
+                    TransferAmount = transfer.TransferAmount.GetValueOrDefault()
+                });
+                TempData["StatusMessage"] = "Transfer stored. The audit log updates asynchronously after RabbitMQ delivers the event.";
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Transfer request failed");
+                TempData["ErrorMessage"] = ex.Message;
+            }
 
-            await _service.Transfer(transferDTO);
+            return RedirectToAction(nameof(Index));
+        }
 
-            return View("Index");
+        private async Task<DashboardViewModel> BuildDashboard()
+        {
+            var model = new DashboardViewModel();
+
+            try
+            {
+                model.Accounts = await _service.GetAccounts();
+                model.BankingAvailable = true;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Banking API is unavailable");
+                model.ErrorMessage ??= "Banking API is unavailable. Start the local stack and refresh.";
+            }
+
+            try
+            {
+                model.TransferLogs = await _service.GetTransferLogs();
+                model.TransferApiAvailable = true;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Transfer API is unavailable");
+                model.ErrorMessage ??= "Transfer API is unavailable. The audit log will appear after the consumer is running.";
+            }
+
+            return model;
         }
     }
 }

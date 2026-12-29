@@ -1,0 +1,20 @@
+@{
+    ViewData["Title"] = "Architecture";
+}
+
+<section class="hero">
+    <p class="eyebrow">How the demo works</p>
+    <h1>Two services, one reliable transfer path.</h1>
+    <p class="lead">The dashboard is only a client. Banking owns balances. Transfer owns the audit log.</p>
+</section>
+
+<div class="panel">
+    <ol class="flow-list">
+        <li>The dashboard posts a transfer to the Banking API.</li>
+        <li>Banking validates the accounts and amount, then commits debit, credit, and outbox in one SQL transaction.</li>
+        <li>The API returns HTTP 202 while publication is still pending or in progress.</li>
+        <li>The outbox publisher sends the event to RabbitMQ and waits for broker confirmation.</li>
+        <li>Transfer consumes the event, writes one log row per <code>EventId</code>, and acknowledges the message.</li>
+    </ol>
+    <p class="muted mb-0">Refresh the dashboard after a transfer to see balances and the audit log. Failed messages retry with delay and then move to a dead-letter queue.</p>
+</div>
