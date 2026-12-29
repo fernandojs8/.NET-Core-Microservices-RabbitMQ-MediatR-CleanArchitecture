@@ -7,6 +7,11 @@ for port in 5000 5002; do
   done
   curl -fsS "http://localhost:$port/health/ready"
 done
+for attempt in {1..90}; do
+  if curl -fsS "http://localhost:5004/" >/dev/null; then break; fi
+  sleep 2
+done
+curl -fsS "http://localhost:5004/" >/dev/null
 # Explicit test-only seed; never used by production startup.
 docker compose exec -T sql bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -d BankingDB -i /dev/stdin' <<'SQL'
 INSERT INTO Accounts (AccountType, AccountBalance) VALUES ('Smoke', 100), ('Smoke', 0);

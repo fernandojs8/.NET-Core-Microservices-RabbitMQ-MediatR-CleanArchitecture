@@ -32,7 +32,12 @@ namespace MicroRabbit.Transfer.Api
 
             services.AddSwaggerGen(c =>
             {
-                c.SwaggerDoc("v1", new Microsoft.OpenApi.OpenApiInfo { Title = "Transfer Microservice", Version = "v1" });
+                c.SwaggerDoc("v1", new Microsoft.OpenApi.OpenApiInfo
+                {
+                    Title = "MicroRabbit Transfer API",
+                    Version = "v1",
+                    Description = "Reads the eventual transfer audit log populated from RabbitMQ events."
+                });
             });
 
             services.AddMediatR(typeof(Startup));
@@ -69,7 +74,7 @@ namespace MicroRabbit.Transfer.Api
             app.UseSwagger();
             app.UseSwaggerUI(c =>
             {
-                c.SwaggerEndpoint("/swagger/v1/swagger.json", "Transfer Microservice V1");
+                c.SwaggerEndpoint("/swagger/v1/swagger.json", "MicroRabbit Transfer API v1");
             });
 
             app.UseEndpoints(endpoints =>

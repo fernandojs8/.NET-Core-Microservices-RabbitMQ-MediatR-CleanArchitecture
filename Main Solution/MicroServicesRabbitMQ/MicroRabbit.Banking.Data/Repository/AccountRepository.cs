@@ -24,9 +24,9 @@ public class AccountRepository : IAccountRepository
         var accounts = await _context.Accounts.FromSqlInterpolated($"SELECT * FROM Accounts WITH (UPDLOCK, HOLDLOCK) WHERE Id IN ({transfer.From}, {transfer.To}) ORDER BY Id").ToListAsync(cancellationToken);
         var from = accounts.SingleOrDefault(a => a.Id == transfer.From);
         var to = accounts.SingleOrDefault(a => a.Id == transfer.To);
-        if (from == null || to == null) throw new KeyNotFoundException("Conta não encontrada.");
-        if (from.AccountBalance < transfer.Amount) throw new InvalidOperationException("Saldo insuficiente.");
-        if (to.AccountBalance > 9999999999999999.99m - transfer.Amount) throw new InvalidOperationException("Limite de saldo excedido.");
+        if (from == null || to == null) throw new KeyNotFoundException("Account not found.");
+        if (from.AccountBalance < transfer.Amount) throw new InvalidOperationException("Insufficient funds.");
+        if (to.AccountBalance > 9999999999999999.99m - transfer.Amount) throw new InvalidOperationException("Destination balance limit exceeded.");
         from.AccountBalance -= transfer.Amount;
         to.AccountBalance += transfer.Amount;
         _context.OutboxMessages.Add(new OutboxMessage { Id = transfer.EventId, Payload = JsonSerializer.Serialize(transfer), CreatedAt = DateTime.UtcNow });

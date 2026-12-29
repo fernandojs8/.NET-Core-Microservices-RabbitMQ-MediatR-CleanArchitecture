@@ -1,21 +1,130 @@
-﻿@{
-    ViewData["Title"] = "Home Page";
+﻿@model DashboardViewModel
+@{
+    ViewData["Title"] = "Dashboard";
 }
 
-<div class="text-center">
-    <h1 class="display-4">Welcome</h1>
+<section class="hero">
+    <p class="eyebrow">Banking and Transfer microservices</p>
+    <h1>Move funds, then watch the audit log catch up.</h1>
+    <p class="lead">Banking commits the debit, credit, and outbox row together. Transfer records the event after RabbitMQ delivery.</p>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
+{
+    <div class="alert alert-success" role="status">@Model.StatusMessage</div>
+}
+@if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+{
+    <div class="alert alert-danger" role="alert">@Model.ErrorMessage</div>
+}
+
+<div class="status-row">
+    <span class="status-chip @(Model.BankingAvailable ? "ok" : "down")">Banking API @(Model.BankingAvailable ? "online" : "offline")</span>
+    <span class="status-chip @(Model.TransferApiAvailable ? "ok" : "down")">Transfer API @(Model.TransferApiAvailable ? "online" : "offline")</span>
 </div>
 
-<form action="/home/transfer" method="post">
+<div class="row">
+    <div class="col-lg-5 mb-4">
+        <div class="panel">
+            <h2>Accounts</h2>
+            @if (Model.Accounts.Count == 0)
+            {
+                <p class="muted">No accounts yet. Compose seeds Checking and Savings on a fresh database.</p>
+            }
+            else
+            {
+                <div class="account-list">
+                    @foreach (var account in Model.Accounts)
+                    {
+                        <article class="account-card">
+                            <div>
+                                <p class="account-type">@account.AccountType</p>
+                                <p class="account-id">Account #@account.Id</p>
+                            </div>
+                            <p class="account-balance">@account.AccountBalance.ToString("N2")</p>
+                        </article>
+                    }
+                </div>
+            }
+        </div>
 
-    <label for="ToAccount">To Account:</label>
-    <input type="text" name="ToAccount" />
+        <div class="panel">
+            <h2>New transfer</h2>
+            <form asp-action="Transfer" method="post">
+                <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+                <div class="form-group">
+                    <label asp-for="Transfer.FromAccount"></label>
+                    <select asp-for="Transfer.FromAccount" class="form-control">
+                        <option value="">Select source</option>
+                        @foreach (var account in Model.Accounts)
+                        {
+                            <option value="@account.Id">#@account.Id · @account.AccountType · @account.AccountBalance.ToString("N2")</option>
+                        }
+                    </select>
+                    <span asp-validation-for="Transfer.FromAccount" class="text-danger"></span>
+                </div>
+                <div class="form-group">
+                    <label asp-for="Transfer.ToAccount"></label>
+                    <select asp-for="Transfer.ToAccount" class="form-control">
+                        <option value="">Select destination</option>
+                        @foreach (var account in Model.Accounts)
+                        {
+                            <option value="@account.Id">#@account.Id · @account.AccountType · @account.AccountBalance.ToString("N2")</option>
+                        }
+                    </select>
+                    <span asp-validation-for="Transfer.ToAccount" class="text-danger"></span>
+                </div>
+                <div class="form-group">
+                    <label asp-for="Transfer.TransferAmount"></label>
+                    <input asp-for="Transfer.TransferAmount" class="form-control" type="number" min="0.01" step="0.01" placeholder="25.00" />
+                    <span asp-validation-for="Transfer.TransferAmount" class="text-danger"></span>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block">Submit transfer</button>
+            </form>
+        </div>
+    </div>
 
-    <label for="FromAccount">From Account:</label>
-    <input type="text" name="FromAccount" />
+    <div class="col-lg-7 mb-4">
+        <div class="panel">
+            <div class="panel-heading">
+                <h2>Transfer log</h2>
+                <a class="btn btn-outline-light btn-sm" asp-action="Index">Refresh</a>
+            </div>
+            <p class="muted">This list is eventual. A successful transfer can appear here a moment later.</p>
+            @if (Model.TransferLogs.Count == 0)
+            {
+                <p class="muted">No audit rows yet.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-darkish">
+                        <thead>
+                            <tr>
+                                <th>From</th>
+                                <th>To</th>
+                                <th>Amount</th>
+                                <th>Event</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        @foreach (var log in Model.TransferLogs)
+                        {
+                            <tr>
+                                <td>@log.FromAccount</td>
+                                <td>@log.ToAccount</td>
+                                <td>@log.Amount.ToString("N2")</td>
+                                <td><code>@log.EventId.ToString("N").Substring(0, 8)</code></td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+</div>
 
-    <label for="TransferAmount">Transfer Amount:</label>
-    <input type="text" name="TransferAmount" />
-
-    <button type="submit">Submit</button>
-</form>
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

@@ -16,16 +16,16 @@ namespace MicroRabbit.Presentation.MVC
 
         public IConfiguration Configuration { get; }
 
-        // This method gets called by the runtime. Use this method to add services to the container.
         public void ConfigureServices(IServiceCollection services)
         {
             services.AddControllersWithViews();
-
-            services.AddHttpClient<ITransferService, TransferService>(client =>
+            services.AddHttpClient("banking", client =>
                 client.BaseAddress = new System.Uri(Configuration["BankingApi:BaseUrl"] ?? "https://localhost:5001"));
+            services.AddHttpClient("transfer", client =>
+                client.BaseAddress = new System.Uri(Configuration["TransferApi:BaseUrl"] ?? "https://localhost:5003"));
+            services.AddTransient<ITransferService, TransferService>();
         }
 
-        // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
         public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
         {
             if (env.IsDevelopment())
@@ -35,16 +35,13 @@ namespace MicroRabbit.Presentation.MVC
             else
             {
                 app.UseExceptionHandler("/Home/Error");
-                // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
                 app.UseHsts();
             }
-            app.UseHttpsRedirection();
+
+            if (!Configuration.GetValue<bool>("DisableHttpsRedirection")) app.UseHttpsRedirection();
             app.UseStaticFiles();
-
             app.UseRouting();
-
             app.UseAuthorization();
-
             app.UseEndpoints(endpoints =>
             {
                 endpoints.MapControllerRoute(
